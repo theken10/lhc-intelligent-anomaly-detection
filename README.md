@@ -40,6 +40,7 @@ pip install -r requirements.txt
 python cms_lhc.py inspect data/raw/Run2012C_SingleMu_merged.root
 python cms_lhc.py extract data/raw/Run2012C_SingleMu_merged.root --max-events 100000
 python cms_lhc.py train --input data/processed/cms_run2012c.parquet --max-rows 100000
+python cms_lhc.py score --input data/processed/cms_run2012c.parquet --max-rows 100000
 python cms_lhc.py benchmark --input data/processed/cms_run2012c.parquet --max-rows 100000
 pytest -q
 ```
