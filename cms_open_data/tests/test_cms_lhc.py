@@ -125,3 +125,25 @@ def test_root_ingestion_and_parquet_export(tmp_path):
     assert len(frame) == 25
     assert frame.loc[0, "muon_pt_leading"] == pytest.approx(45.0)
     assert frame.loc[0, "jet_ht"] == pytest.approx(110.0)
+
+
+def test_model_training_scoring_and_event_evidence():
+    from cms_lhc import explain_event, fit_models, fit_reference, score_frame
+
+    rng = np.random.default_rng(2027)
+    frame = pd.DataFrame(
+        rng.normal(size=(180, len(FEATURES))),
+        columns=FEATURES,
+    )
+    frame["event"] = np.arange(5000, 5180)
+    frame["run"] = 203777
+    models, split = fit_models(frame, seed=17)
+    reference = fit_reference(frame.iloc[:split])
+    scored = score_frame(frame.iloc[split:].reset_index(drop=True), models)
+
+    assert len(scored) == len(frame) - split
+    assert {"isolation_forest_score", "isolation_forest_flag",
+            "local_outlier_factor_score", "local_outlier_factor_flag"} <= set(scored.columns)
+    evidence = explain_event(frame.iloc[split], reference, top_k=5)
+    assert 1 <= len(evidence) <= 5
+    assert all("robust_deviation" in item and item["robust_deviation"] >= 0 for item in evidence)
