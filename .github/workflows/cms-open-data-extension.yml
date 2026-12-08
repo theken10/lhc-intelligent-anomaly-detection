@@ -23,5 +23,6 @@ jobs:
         with:
           python-version: "3.11"
       - run: python -m pip install --upgrade pip
+      - run: tar -xJf cms-open-data-research-source.tar.xz
       - run: pip install -e ".[root,test]"
       - run: pytest -q
