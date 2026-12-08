@@ -147,3 +147,62 @@ def test_model_training_scoring_and_event_evidence():
     evidence = explain_event(frame.iloc[split], reference, top_k=5)
     assert 1 <= len(evidence) <= 5
     assert all("robust_deviation" in item and item["robust_deviation"] >= 0 for item in evidence)
+
+
+def test_training_scoring_and_benchmark_cli_end_to_end(tmp_path, monkeypatch):
+    import json
+    import sys
+    from cms_lhc import main
+
+    rng = np.random.default_rng(20261208)
+    frame = pd.DataFrame(
+        rng.normal(size=(220, len(FEATURES))),
+        columns=FEATURES,
+    )
+    frame["run"] = 203777
+    frame["luminosity_block"] = np.arange(len(frame))
+    frame["event"] = np.arange(9000, 9000 + len(frame))
+    frame["good_lumisection"] = True
+    input_path = tmp_path / "features.parquet"
+    frame.to_parquet(input_path, index=False)
+    model_dir = tmp_path / "artifacts" / "models"
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(
+        sys, "argv",
+        ["cms_lhc.py", "train", "--input", str(input_path),
+         "--max-rows", "220", "--output", str(model_dir)],
+    )
+    main()
+    assert (model_dir / "isolation_forest.joblib").exists()
+    assert (model_dir / "local_outlier_factor.joblib").exists()
+    assert (model_dir / "feature_reference.json").exists()
+    assert (model_dir / "holdout_scores.csv").exists()
+
+    score_path = tmp_path / "results" / "scored.csv"
+    monkeypatch.setattr(
+        sys, "argv",
+        ["cms_lhc.py", "score", "--input", str(input_path),
+         "--max-rows", "220", "--model-dir", str(model_dir),
+         "--output", str(score_path), "--top-events", "8"],
+    )
+    main()
+    assert score_path.exists()
+    scored = pd.read_csv(score_path)
+    assert len(scored) == len(frame)
+    assert {"isolation_forest_score", "local_outlier_factor_score"} <= set(scored.columns)
+    evidence_path = score_path.with_suffix(".top_events.json")
+    evidence = json.loads(evidence_path.read_text())
+    assert len(evidence) == 8
+    assert all("evidence" in event for event in evidence)
+
+    report_path = tmp_path / "results" / "benchmark.json"
+    monkeypatch.setattr(
+        sys, "argv",
+        ["cms_lhc.py", "benchmark", "--input", str(input_path),
+         "--max-rows", "220", "--output", str(report_path)],
+    )
+    main()
+    report = json.loads(report_path.read_text())
+    assert report["type"] == "controlled feature-perturbation stress test"
+    assert {"isolation_forest", "local_outlier_factor"} <= set(report["models"])
