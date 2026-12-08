@@ -177,12 +177,57 @@ def benchmark(frame, contamination=.01, seed=42):
     return {"type":"controlled feature-perturbation stress test","warning":"Injected perturbations are artificial corruptions, not labels for genuine rare physics processes or detector anomalies.","models":report}
 
 
+
+def fit_reference(frame):
+    """Robust training-only feature reference for transparent event diagnostics."""
+    x = frame[FEATURES].replace([np.inf, -np.inf], np.nan)
+    reference = {}
+    for column in FEATURES:
+        values = x[column].dropna().to_numpy(dtype=float)
+        if not len(values):
+            reference[column] = {"median": 0.0, "mad": 1.0}
+            continue
+        median = float(np.median(values))
+        mad = float(np.median(np.abs(values - median)))
+        reference[column] = {"median": median, "mad": max(1.4826 * mad, 1e-9)}
+    return reference
+
+
+def score_frame(frame, models):
+    """Return unsupervised anomaly scores and threshold flags for each detector."""
+    x = frame[FEATURES].replace([np.inf, -np.inf], np.nan)
+    metadata = [c for c in ("run", "luminosity_block", "event", "good_lumisection") if c in frame]
+    scored = frame[metadata].copy()
+    for name, model in models.items():
+        scored[f"{name}_score"] = -model.score_samples(x)
+        scored[f"{name}_flag"] = model.predict(x) == -1
+    return scored
+
+
+def explain_event(row, reference, top_k=5):
+    """Rank unusual feature deviations; this is diagnostic evidence, not SHAP."""
+    evidence = []
+    for column, stats in reference.items():
+        value = row.get(column)
+        if pd.isna(value):
+            continue
+        z = (float(value) - stats["median"]) / stats["mad"]
+        evidence.append({
+            "feature": column,
+            "value": float(value),
+            "robust_deviation": abs(z),
+            "direction": "above" if z >= 0 else "below",
+        })
+    return sorted(evidence, key=lambda item: item["robust_deviation"], reverse=True)[:top_k]
+
+
 def main():
     p=argparse.ArgumentParser(description="CMS Run2012C SingleMu event anomaly research")
     s=p.add_subparsers(dest="cmd",required=True)
     i=s.add_parser("inspect"); i.add_argument("root_file"); i.add_argument("--tree")
     e=s.add_parser("extract"); e.add_argument("root_files",nargs="+"); e.add_argument("--tree"); e.add_argument("--step-size",default="100 MB"); e.add_argument("--max-events",type=int,default=100000); e.add_argument("--good-lumi",action="store_true"); e.add_argument("--output",default="data/processed/cms_run2012c.parquet")
     t=s.add_parser("train"); t.add_argument("--input",default="data/processed/cms_run2012c.parquet"); t.add_argument("--max-rows",type=int,default=100000); t.add_argument("--output",default="artifacts/cms_run2012c")
+    q=s.add_parser("score"); q.add_argument("--input",default="data/processed/cms_run2012c.parquet"); q.add_argument("--max-rows",type=int,default=100000); q.add_argument("--model-dir",default="artifacts/cms_run2012c"); q.add_argument("--top-events",type=int,default=100); q.add_argument("--output",default="results/cms_run2012c_scored.csv")
     b=s.add_parser("benchmark"); b.add_argument("--input",default="data/processed/cms_run2012c.parquet"); b.add_argument("--max-rows",type=int,default=100000); b.add_argument("--output",default="results/perturbation_benchmark.json")
     a=p.parse_args()
     if a.cmd=="inspect": print(json.dumps(inspect_root(a.root_file,a.tree),indent=2))
@@ -191,8 +236,27 @@ def main():
         import joblib
         frame=read_sample(a.input,a.max_rows); models,split=fit_models(frame); out=Path(a.output); out.mkdir(parents=True,exist_ok=True)
         for name,model in models.items(): joblib.dump(model,out/f"{name}.joblib")
-        (out/"metadata.json").write_text(json.dumps({"features":FEATURES,"train_rows":split,"holdout_rows":len(frame)-split,"contamination":.01},indent=2))
-        print(f"Trained two unsupervised detectors on {split:,} events; holdout={len(frame)-split:,}. No physics truth labels used.")
+        reference=fit_reference(frame.iloc[:split])
+        (out/"feature_reference.json").write_text(json.dumps(reference,indent=2))
+        (out/"metadata.json").write_text(json.dumps({"features":FEATURES,"train_rows":split,"holdout_rows":len(frame)-split,"contamination":.01,"seed":42},indent=2))
+        holdout=frame.iloc[split:].reset_index(drop=True)
+        holdout_scores=score_frame(holdout,models)
+        pd.concat([holdout.reset_index(drop=True),holdout_scores.drop(columns=[c for c in ("run","luminosity_block","event","good_lumisection") if c in holdout_scores])],axis=1).to_csv(out/"holdout_scores.csv",index=False)
+        print(f"Trained two unsupervised detectors on {split:,} events; exported {len(holdout):,} holdout scores. No physics truth labels used.")
+    elif a.cmd=="score":
+        import joblib
+        frame=read_sample(a.input,a.max_rows); model_dir=Path(a.model_dir)
+        models={name:joblib.load(model_dir/f"{name}.joblib") for name in ("isolation_forest","local_outlier_factor")}
+        reference=json.loads((model_dir/"feature_reference.json").read_text())
+        scores=score_frame(frame,models)
+        scored=pd.concat([frame.reset_index(drop=True),scores.drop(columns=[c for c in ("run","luminosity_block","event","good_lumisection") if c in scores])],axis=1)
+        output=Path(a.output); output.parent.mkdir(parents=True,exist_ok=True); scored.to_csv(output,index=False)
+        ranked=scored.sort_values("isolation_forest_score",ascending=False).head(a.top_events)
+        explanations=[]
+        for idx,row in ranked.iterrows():
+            explanations.append({"row_index":int(idx),"run":row.get("run"),"luminosity_block":row.get("luminosity_block"),"event":row.get("event"),"isolation_forest_score":float(row["isolation_forest_score"]),"evidence":explain_event(row,reference,top_k=5)})
+        output.with_suffix(".top_events.json").write_text(json.dumps(explanations,indent=2,allow_nan=True))
+        print(f"Wrote {len(scored):,} scored events to {output}; event evidence is robust feature deviation, not SHAP.")
     elif a.cmd=="benchmark":
         frame=read_sample(a.input,a.max_rows); result=benchmark(frame); out=Path(a.output); out.parent.mkdir(parents=True,exist_ok=True); out.write_text(json.dumps(result,indent=2)); print(json.dumps(result,indent=2))
 
