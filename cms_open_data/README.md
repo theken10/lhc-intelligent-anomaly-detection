@@ -1,44 +1,44 @@
-# CMS Open Data: Real-ntuple anomaly research extension
+# CMS Open Data: Run2012C SingleMu anomaly research
 
-This extension targets the CMS Open Data Portal's **Run2012C_SingleMu Run-1 NanoAOD-like research ntuple**, record [cms-31133](https://opendata.cern.ch/record/cms-31133). The portal lists 85,731,835 events, 157 ROOT files and 206 MiB. This is a Run-1 research-level ntuple, not the standard Run-2/Run-3 NanoAOD format.
+This student research extension targets the CMS Open Data Portal's **Run2012C_SingleMu Run-1 NanoAOD-like research ntuple**, record [cms-31133](https://opendata.cern.ch/record/cms-31133). The portal lists 85,731,835 events, 157 ROOT files and 206 MiB. This is a Run-1 research-level ntuple, not the standard Run-2/Run-3 NanoAOD format.
 
-## Modular research implementation
+## Implemented workflow
 
-The complete modular source package is stored in [cms-open-data-research-source.tar.xz](cms-open-data-research-source.tar.xz). Extract it inside this directory before installing:
-
-```bash
-cd cms_open_data
-tar -xJf cms-open-data-research-source.tar.xz
-pip install -e ".[root,test]"
-```
-
-The package provides:
-- ROOT TTree discovery and chunked Uproot/Awkward ingestion.
+- ROOT TTree discovery and chunked event extraction using Uproot/Awkward.
 - CMS-schema-aware event features from muon, dimuon, jet, MET, primary-vertex and track branches.
 - Run/lumisection/event identifiers retained as metadata and excluded from model input.
-- Optional good-lumisection filtering, data-quality audits and Parquet export.
-- Isolation Forest and novelty Local Outlier Factor pipelines with median imputation and robust scaling.
-- Per-event evidence from robust feature deviations (diagnostic evidence, not SHAP or causal attribution).
-- Controlled feature-perturbation benchmarking with ROC-AUC, average precision and precision@k.
-- Offline unit tests plus synthetic ROOT TTree integration tests.
+- Optional good-lumisection filtering and Parquet output.
+- Isolation Forest and novelty Local Outlier Factor anomaly-ranking models.
+- Reproducible controlled-feature-perturbation benchmarks (ROC-AUC, average precision and precision@k).
 
-## Workflow
+## Setup
 
-Download ROOT file(s) from the CERN record's **Files and indexes** section into `data/raw/`. The merged file is named `Run2012C_SingleMu_merged.root`.
+Python 3.10+:
 
 ```bash
-cms-lhc inspect data/raw/Run2012C_SingleMu_merged.root
-cms-lhc extract data/raw/Run2012C_SingleMu_merged.root --max-events 100000
-cms-lhc train --input data/processed/cms_run2012c_features.parquet --max-rows 100000
-cms-lhc score --input data/processed/cms_run2012c_features.parquet --max-rows 100000
-cms-lhc benchmark --input data/processed/cms_run2012c_features.parquet --max-rows 100000
+python -m venv .venv
+# Linux/macOS
+source .venv/bin/activate
+# Windows PowerShell: .venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+```
+
+Download `Run2012C_SingleMu_merged.root` from the CERN record's **Files and indexes** section into `data/raw/`.
+
+```bash
+python cms_lhc.py inspect data/raw/Run2012C_SingleMu_merged.root
+python cms_lhc.py extract data/raw/Run2012C_SingleMu_merged.root --max-events 100000
+python cms_lhc.py train --input data/processed/cms_run2012c.parquet --max-rows 100000
+python cms_lhc.py benchmark --input data/processed/cms_run2012c.parquet --max-rows 100000
 pytest -q
 ```
 
-## Research limitations and validation status
+## Scientific interpretation and limitations
 
-The current authoring environment could not download/process the CMS ROOT file. A downloaded CMS file has **not** yet been validated end-to-end. Synthetic ROOT fixtures in tests validate the reader implementation, not the external dataset's actual branch compatibility.
+- J/psi and Z mass distances are reference-distance features only, not resonance measurements.
+- Isolation Forest/LOF outputs are unsupervised ranking scores, not calibrated probabilities.
+- Controlled perturbation metrics describe artificial feature corruptions only; they are not labels for genuine rare physics events or detector anomalies.
+- Full CMS object selection, trigger-efficiency corrections, luminosity normalisation, background subtraction and systematic uncertainties are outside this prototype's scope.
+- **A downloaded CMS ROOT file has not yet been processed in the authoring environment.** Synthetic test inputs validate feature logic, not the real file's complete branch compatibility.
 
-Unsupervised scores are ranking signals, not calibrated probabilities or evidence of new physics. Artificial perturbation metrics only measure detection of injected feature corruptions, not genuine rare processes or detector pathologies. Full CMS physics selections, trigger-efficiency corrections, luminosity normalisation, background subtraction and systematic uncertainties require domain-specific validation.
-
-This is an independent student research prototype. CERN/CMS do not endorse its analysis or conclusions.
+This is an independent student research prototype. It is not an official CERN/CMS analysis or trigger implementation; CERN/CMS do not endorse its conclusions.
