@@ -13,6 +13,15 @@ from cms_lhc import (
 )
 
 
+@pytest.mark.parametrize("contamination", [0, -0.1, 0.6, float("nan"), float("inf"), True, "0.1", None])
+def test_fit_models_rejects_invalid_contamination(contamination):
+    from cms_lhc import fit_models
+
+    frame = pd.DataFrame(columns=FEATURES)
+    with pytest.raises(ValueError, match=r"contamination must be a finite number"):
+        fit_models(frame, contamination=contamination)
+
+
 def test_perturbations_are_repeatable_and_labelled():
     rng = np.random.default_rng(7)
     frame = pd.DataFrame(rng.normal(size=(200, len(FEATURES))), columns=FEATURES)
