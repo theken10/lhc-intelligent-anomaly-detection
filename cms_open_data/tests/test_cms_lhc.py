@@ -13,7 +13,7 @@ from cms_lhc import (
 )
 
 
-@pytest.mark.parametrize("contamination", [0, -0.1, 0.6, float("nan"), float("inf"), True, "0.1", None])
+@pytest.mark.parametrize("contamination", [0, -0.1, 0.6, float("nan"), float("inf"), True, "0.1", None, 10**1000])
 def test_fit_models_rejects_invalid_contamination(contamination):
     from cms_lhc import fit_models
 
