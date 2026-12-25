@@ -141,6 +141,10 @@ def fit_models(frame, contamination=.01, seed=42):
     # Both sklearn detectors require contamination in (0, 0.5].
     if isinstance(contamination, (bool, np.bool_)) or not isinstance(contamination, (int, float, np.integer, np.floating)):
         raise ValueError("contamination must be a finite number in the interval (0, 0.5]")
+    try:
+        contamination = float(contamination)
+    except (OverflowError, TypeError, ValueError) as exc:
+        raise ValueError("contamination must be a finite number in the interval (0, 0.5]") from exc
     if not np.isfinite(contamination) or not 0 < contamination <= 0.5:
         raise ValueError("contamination must be a finite number in the interval (0, 0.5]")
     from sklearn.ensemble import IsolationForest
